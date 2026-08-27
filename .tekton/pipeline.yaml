@@ -1,0 +1,111 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  creationTimestamp: "2026-08-27T14:06:28Z"
+  generation: 2
+  name: new-pipeline
+  namespace: sn-labs-amrshaban83
+  resourceVersion: "2994834054"
+  uid: 400b1529-ce47-4bf7-8dbf-ff9c74884005
+spec:
+  params:
+  - default: hitcount
+    description: Name of the application
+    name: app-name
+    type: string
+  - default: image-registry.openshift-image-registry.svc:5000/sn-labs-amrshaban83/hitcount:latest
+    description: Image to build and deploy
+    name: build-image
+    type: string
+  tasks:
+  - name: cleanup
+    taskRef:
+      kind: Task
+      name: cleanup
+    workspaces:
+    - name: source
+      workspace: output
+  - name: git-clone
+    params:
+    - name: url
+      value: https://github.com/ASHDEV6/ci-cd-final-project
+    - name: revision
+      value: ""
+    - name: subdirectory
+      value: ""
+    - name: deleteExisting
+      value: "true"
+    runAfter:
+    - cleanup
+    taskRef:
+      kind: Task
+      name: git-clone
+    workspaces:
+    - name: output
+      workspace: output
+  - name: flake8
+    params:
+    - name: image
+      value: python:3.9-slim
+    - name: args
+      value:
+      - --count
+      - --max-complexity=10
+      - --max-line-length=127
+      - --statistics
+    runAfter:
+    - git-clone
+    taskRef:
+      kind: Task
+      name: flake8
+    workspaces:
+    - name: source
+      workspace: output
+  - name: nose
+    params:
+    - name: args
+      value: -v
+    runAfter:
+    - flake8
+    taskRef:
+      kind: Task
+      name: nose
+    workspaces:
+    - name: source
+      workspace: output
+  - name: buildah
+    params:
+    - name: IMAGE
+      value: $(params.build-image)
+    - name: STORAGE_DRIVER
+      value: vfs
+    - name: DOCKERFILE
+      value: ./Dockerfile
+    - name: CONTEXT
+      value: .
+    - name: TLSVERIFY
+      value: "true"
+    - name: FORMAT
+      value: oci
+    runAfter:
+    - nose
+    taskRef:
+      kind: ClusterTask
+      name: buildah
+    workspaces:
+    - name: source
+      workspace: output
+  - name: openshift-client
+    params:
+    - name: SCRIPT
+      value: oc create deployment $(params.app-name) --image=$(params.build-image)
+        --dry-run=client -o yaml | oc apply -f -
+    - name: VERSION
+      value: latest
+    runAfter:
+    - buildah
+    taskRef:
+      kind: ClusterTask
+      name: openshift-client
+  workspaces:
+  - name: output
